@@ -3,7 +3,7 @@
   "private": true,
   "description": "Pins wrangler for CI deploys (npm ci); Dependabot keeps it current.",
   "devDependencies": {
-    "wrangler": "4.159.0"
+    "wrangler": "4.168.0"
   },
   "engines": {
     "node": ">=22.12.0"
