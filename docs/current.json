@@ -1,21 +1,21 @@
 {
   "current": {
     "ip": "51.81.209.10",
-    "latency_ms": 90,
-    "rtt_p50_ms": 90,
-    "rtt_jitter_ms": 24,
+    "latency_ms": 161,
+    "rtt_p50_ms": 161,
+    "rtt_jitter_ms": 14,
     "rtt_samples": 3,
     "rtt_ok": true,
-    "api_latency_ms": 750,
-    "throughput_mbps": 17.779,
-    "eff_throughput_mbps": 17.779,
+    "api_latency_ms": 854,
+    "throughput_mbps": 12.883,
+    "eff_throughput_mbps": 12.883,
     "throughput_source": "measured",
     "local_rtt_p50_ms": null,
     "stability": {
       "check_count": 56,
       "success_rate_7d": 1.0,
       "effective_success_rate": 1.0,
-      "avg_latency_ms_recent": 86.0,
+      "avg_latency_ms_recent": 76.75,
       "gate_ok": true,
       "cold_start": false
     },
@@ -27,7 +27,7 @@
     "source_domains": [],
     "source_type": null,
     "source_count": 1,
-    "stable_score": 999274,
+    "stable_score": 999039,
     "verification_method": "cmliu",
     "selection_reason": "kept_current_ip_still_healthy",
     "risk": {
@@ -39,9 +39,9 @@
       "as_organization": "OVH US LLC",
       "country": "US",
       "city": "Hillsboro",
-      "candidate_colo": "LAX",
+      "candidate_colo": "IAD",
       "exit_colo": "SEA",
-      "penalty": 725.7834523876484
+      "penalty": 960.7972230846852
     }
   },
   "state": {
@@ -50,8 +50,8 @@
     "failure_count": 0,
     "first_selected_at": "2026-10-03T20:18:58.259569+00:00",
     "last_switch_at": "2026-10-03T20:18:58.259569+00:00",
-    "last_success_at": "2026-12-07T13:46:18.558173+00:00",
-    "last_checked_at": "2026-12-07T13:46:18.558173+00:00",
+    "last_success_at": "2026-12-08T04:28:39.319261+00:00",
+    "last_checked_at": "2026-12-08T04:28:39.319261+00:00",
     "last_error": null,
     "failover_threshold": 2,
     "previous_ip": "43.170.25.96",
