@@ -39,7 +39,7 @@ proxyip.leilaomi.cc.cd
 | `/best.txt` | 排名前 20 |
 | `/all.txt`、`/us.txt` | 全部通过检测的 US 候选（两者相同） |
 | `/v2ray.txt`、`/base64.txt` | `all.txt` 的 Base64 编码，**不是**节点订阅 |
-| `/full.json` | 完整报告（来源统计、每个 IP 的质量与测速） |
+| `/full.json` | 完整报告（来源统计、每个 IP 的质量与测速；不含检测接口地址，发布前已剥掉记录里的 `checker` 字段） |
 | `/state.json`、`/history.json` | failover 状态、主 IP 切换历史 |
 | `/stats` | ASN / colo / 延迟分布 |
 | `/token` | 当天的 HMAC Token（需签名 Cookie 或有效 HMAC Token） |
