@@ -585,5 +585,30 @@ class RegressionP0Test(unittest.TestCase):
         self.assertFalse(build_dataset.ip_history_success(fallback)[0])
 
 
+class ScrubPublishedTest(unittest.TestCase):
+    def test_removes_checker_at_every_level(self) -> None:
+        payload = {
+            "summary": {"checker": "https://check.example.com/check",
+                        "checkers": ["https://check.example.com/check"], "valid_count": 1},
+            "valid_ips": [{"ip": "1.2.3.4", "checker": "https://check.example.com/check", "latency_ms": 10}],
+            "current": {"ip": "1.2.3.4", "checker": "https://check.example.com/check"},
+            "standby": [{"ip": "5.6.7.8", "checker_error": False}],
+        }
+        scrubbed = build_dataset.scrub_published(payload)
+        self.assertNotIn("checker", scrubbed["summary"])
+        self.assertNotIn("checkers", scrubbed["summary"])
+        self.assertNotIn("checker", scrubbed["valid_ips"][0])
+        self.assertNotIn("checker", scrubbed["current"])
+        self.assertEqual(scrubbed["summary"]["valid_count"], 1)
+        self.assertEqual(scrubbed["valid_ips"][0]["latency_ms"], 10)
+        # checker_error 不是接口地址，保留
+        self.assertIn("checker_error", scrubbed["standby"][0])
+
+    def test_does_not_mutate_input(self) -> None:
+        payload = {"valid_ips": [{"ip": "1.2.3.4", "checker": "https://check.example.com/check"}]}
+        build_dataset.scrub_published(payload)
+        self.assertEqual(payload["valid_ips"][0]["checker"], "https://check.example.com/check")
+
+
 if __name__ == "__main__":
     unittest.main()
