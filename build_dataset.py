@@ -1466,6 +1466,19 @@ def _fresh_throughput(record: dict, checked_at: str, measured):
     return stale, at
 
 
+def scrub_published(obj):
+    """发布前去掉记录里的 checker 接口地址，避免自家检测域名随公开数据外泄。
+
+    内部记录保留 checker 供故障转移与日志使用；只在写出公开 JSON 时剥掉，
+    不修改传入对象。
+    """
+    if isinstance(obj, dict):
+        return {k: scrub_published(v) for k, v in obj.items() if k not in {"checker", "checkers"}}
+    if isinstance(obj, list):
+        return [scrub_published(v) for v in obj]
+    return obj
+
+
 def write_outputs(out: dict, current: dict, state: dict, history: list[dict], throughput_by_ip: dict | None = None) -> None:
     DOCS.mkdir(exist_ok=True)
     valid = out["valid_ips"]
@@ -1483,17 +1496,17 @@ def write_outputs(out: dict, current: dict, state: dict, history: list[dict], th
     base64_body = base64.b64encode("\n".join(ips).encode()).decode()
     (DOCS / "base64.txt").write_text(base64_body, encoding="utf-8")
     (DOCS / "v2ray.txt").write_text(base64_body, encoding="utf-8")
-    (DOCS / "current.json").write_text(json.dumps({"current": slim_item(current), "state": state}, ensure_ascii=False, indent=2), encoding="utf-8")
-    (DOCS / "state.json").write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    (DOCS / "history.json").write_text(json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8")
+    (DOCS / "current.json").write_text(json.dumps(scrub_published({"current": slim_item(current), "state": state}), ensure_ascii=False, indent=2), encoding="utf-8")
+    (DOCS / "state.json").write_text(json.dumps(scrub_published(state), ensure_ascii=False, indent=2), encoding="utf-8")
+    (DOCS / "history.json").write_text(json.dumps(scrub_published(history), ensure_ascii=False, indent=2), encoding="utf-8")
     ip_history = update_ip_history(
         out.get("all_results", []),
         out.get("summary", {}).get("checked_at") or now_iso(),
         throughput_by_ip,
     )
-    (DOCS / "ip_history.json").write_text(json.dumps(ip_history, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    (DOCS / "ip_history.json").write_text(json.dumps(scrub_published(ip_history), ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     public_out = {k: v for k, v in out.items() if k not in {"all_results", "throughput_by_ip"}}
-    (DOCS / "full.json").write_text(json.dumps({**public_out, "current": current, "standby": standby, "state": state, "history": history}, ensure_ascii=False, indent=2), encoding="utf-8")
+    (DOCS / "full.json").write_text(json.dumps(scrub_published({**public_out, "current": current, "standby": standby, "state": state, "history": history}), ensure_ascii=False, indent=2), encoding="utf-8")
     (DOCS / "dns-records.json").write_text(json.dumps([{
         "type": "A",
         "name": "proxyip",
