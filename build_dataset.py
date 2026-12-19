@@ -1467,16 +1467,41 @@ def _fresh_throughput(record: dict, checked_at: str, measured):
 
 
 def scrub_published(obj):
-    """发布前去掉记录里的 checker 接口地址，避免自家检测域名随公开数据外泄。
+    """发布/打日志前去掉 checker 接口地址，避免自家检测域名随公开数据和 CI 日志外泄。
 
-    内部记录保留 checker 供故障转移与日志使用；只在写出公开 JSON 时剥掉，
-    不修改传入对象。
+    内部记录保留 checker 供故障转移使用；只在写出公开 JSON、中间产物
+    result.json 或打印日志时剥掉，不修改传入对象。除了删 checker / checkers
+    字段，也把字符串里带出的接口 URL（如错误信息中的完整地址）替换成
+    <checker-api>。
     """
     if isinstance(obj, dict):
         return {k: scrub_published(v) for k, v in obj.items() if k not in {"checker", "checkers"}}
     if isinstance(obj, list):
         return [scrub_published(v) for v in obj]
+    if isinstance(obj, tuple):
+        return tuple(scrub_published(v) for v in obj)
+    if isinstance(obj, str):
+        scrubbed = obj
+        needles = set()
+        for api in {CHECK_API, *CHECK_APIS}:
+            if not api:
+                continue
+            needles.add(api)
+            host = re.sub(r"^https?://", "", api, flags=re.IGNORECASE).split("/")[0].split(":")[0]
+            if host:
+                needles.add(host)
+        for needle in sorted(needles, key=len, reverse=True):
+            scrubbed = re.sub(re.escape(needle), "<checker-api>", scrubbed, flags=re.IGNORECASE)
+        return scrubbed
     return obj
+
+
+def _checker_label(api) -> str:
+    """日志里只报接口序号，不打接口地址。"""
+    try:
+        return f"checker#{CHECK_APIS.index(api)}"
+    except ValueError:
+        return "checker#?"
 
 
 def write_outputs(out: dict, current: dict, state: dict, history: list[dict], throughput_by_ip: dict | None = None) -> None:
@@ -1686,7 +1711,7 @@ def log_checker_errors(results: list[dict], stage: str, limit: int = 5) -> None:
         if not err:
             blob = json.dumps(r.get("probe_results") or {}, ensure_ascii=False)
             err = next((m for m in CHECKER_FAULT_MARKERS if m in blob.lower()), "checker fault")
-        key = f"{r.get('checker')}: {err[:200]}"
+        key = f"{_checker_label(r.get('checker'))}: {scrub_published(err[:200])}"
         counts[key] = counts.get(key, 0) + 1
     for key, n in sorted(counts.items(), key=lambda kv: -kv[1])[:limit]:
         print(f"checker error sample ({stage}) x{n}: {key}", flush=True)
@@ -1720,7 +1745,7 @@ def main() -> None:
         log_checker_errors(results, "final")
     if results and not verified and checker_errors >= len(results) * 0.9:
         raise SystemExit(
-            f"all ProxyIP checkers look broken ({checker_errors}/{len(results)} checker errors via {CHECK_APIS}); "
+            f"all ProxyIP checkers look broken ({checker_errors}/{len(results)} checker errors via {len(CHECK_APIS)} checker APIs); "
             "refusing to publish an empty list, live data left unchanged"
         )
 
@@ -1836,9 +1861,9 @@ def main() -> None:
         "throughput_by_ip": throughput_by_ip,
     }
     public_for_result = {k: v for k, v in out.items() if k != "throughput_by_ip"}
-    Path("result.json").write_text(json.dumps({**public_for_result, "current": current, "state": state, "history": switch_history}, ensure_ascii=False, indent=2), encoding="utf-8")
+    Path("result.json").write_text(json.dumps(scrub_published({**public_for_result, "current": current, "state": state, "history": switch_history}), ensure_ascii=False, indent=2), encoding="utf-8")
     write_outputs(out, current, state, switch_history, throughput_by_ip)
-    print(json.dumps(out["summary"], ensure_ascii=False, indent=2))
+    print(json.dumps(scrub_published(out["summary"]), ensure_ascii=False, indent=2))
     print("Current ProxyIP:", current["ip"], current.get("selection_reason"))
     print("Standby:", [x["ip"] for x in valid if x["ip"] != current["ip"]][:5])
 

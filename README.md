@@ -398,7 +398,7 @@ A request to the Cloudflare API (/accounts) failed. Invalid access token [code: 
 
 ### 6. 「Generate, validate, and test outputs」失败
 
-先在日志里搜 `checker errors` 和 `checker error sample`：
+先在日志里搜 `checker errors` 和 `checker error sample`（样本只报 `checker#N` 序号、不打接口地址，N 是 `CHECK_APIS` 里的下标）：
 
 - `checker errors: N/N` 加 `all ProxyIP checkers look broken`：检测接口全挂，线上数据没动。看样本里的错误：`connect() is not available in Snippets` 表示**样本里那个接口**已改成 Snippets、不会自己恢复；超时、5xx、429 一般是临时故障，下一轮多半自愈。样本只反映最终停下的接口（全故障时就是最后一个、通常是备用），改 `CHECK_APIS` 前先用下面的 curl 逐个测一遍主接口。
 - `docs/all.txt has too few valid IPs`：有效 IP 少于 5 个。若 `checker errors` 不高，说明候选本身大面积失效或上游判定变严，去看候选来源。
