@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import tempfile
 import unittest
@@ -608,6 +610,71 @@ class ScrubPublishedTest(unittest.TestCase):
         payload = {"valid_ips": [{"ip": "1.2.3.4", "checker": "https://check.example.com/check"}]}
         build_dataset.scrub_published(payload)
         self.assertEqual(payload["valid_ips"][0]["checker"], "https://check.example.com/check")
+
+    def _patch_checker_apis(self) -> None:
+        saved = (build_dataset.CHECK_APIS, build_dataset.CHECK_API)
+        build_dataset.CHECK_APIS = ["https://check.example.com/check"]
+        build_dataset.CHECK_API = "https://check.example.com/check"
+
+        def restore() -> None:
+            build_dataset.CHECK_APIS, build_dataset.CHECK_API = saved
+        self.addCleanup(restore)
+
+    def test_redacts_checker_url_inside_strings(self) -> None:
+        self._patch_checker_apis()
+        payload = {
+            "error": "HTTPError: https://check.example.com/check?proxyip=1.2.3.4 failed",
+            "nested": [{"note": "via https://check.example.com/check"}],
+        }
+        scrubbed = build_dataset.scrub_published(payload)
+        self.assertNotIn("check.example.com", json.dumps(scrubbed))
+        self.assertEqual(scrubbed["error"], "HTTPError: <checker-api>?proxyip=1.2.3.4 failed")
+        self.assertEqual(scrubbed["nested"][0]["note"], "via <checker-api>")
+        # 输入不变
+        self.assertIn("check.example.com", payload["error"])
+
+    def test_log_checker_errors_does_not_print_checker_address(self) -> None:
+        self._patch_checker_apis()
+        results = [{
+            "checker_error": True,
+            "checker": "https://check.example.com/check",
+            "error": "boom https://check.example.com/check?proxyip=1.2.3.4",
+        }]
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            build_dataset.log_checker_errors(results, "final")
+        text = out.getvalue()
+        self.assertNotIn("check.example.com", text)
+        self.assertIn("checker#0", text)
+
+    def test_write_outputs_published_jsons_are_scrubbed(self) -> None:
+        self._patch_checker_apis()
+        with tempfile.TemporaryDirectory() as tmp:
+            docs = Path(tmp) / "docs"
+            saved = (build_dataset.DOCS, build_dataset.IP_HISTORY_PATH)
+            build_dataset.DOCS = docs
+            build_dataset.IP_HISTORY_PATH = docs / "ip_history.json"
+            self.addCleanup(lambda: setattr(build_dataset, "DOCS", saved[0]))
+            self.addCleanup(lambda: setattr(build_dataset, "IP_HISTORY_PATH", saved[1]))
+            checker = "https://check.example.com/check"
+            current = {"ip": "1.2.3.4", "checker": checker, "risk": {"asn": 1},
+                       "portRemote": 443, "selection_reason": "test"}
+            valid_item = {**current, "error": f"via {checker}"}
+            out = {
+                "valid_ips": [valid_item],
+                "summary": {"checked_at": "2026-12-19T00:00:00+00:00", "checker": checker, "checkers": [checker]},
+                "all_results": [{"ip": "1.2.3.4", "success": True, "supports_ipv4": True, "checker": checker}],
+            }
+            build_dataset.write_outputs(out, current, {"current_ip": "1.2.3.4", "checker": checker},
+                                        [{"ip": "1.2.3.4", "checker": checker}])
+            for name in ("full.json", "current.json", "state.json", "history.json", "ip_history.json"):
+                text = (docs / name).read_text(encoding="utf-8")
+                self.assertNotIn("check.example.com", text, name)
+                self.assertNotIn('"checker"', text, name)
+                self.assertNotIn('"checkers"', text, name)
+            full = json.loads((docs / "full.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(full["valid_ips"]), 1)
+            self.assertEqual(full["valid_ips"][0]["error"], "via <checker-api>")
 
 
 if __name__ == "__main__":
