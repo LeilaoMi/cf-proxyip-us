@@ -612,12 +612,14 @@ class ScrubPublishedTest(unittest.TestCase):
         self.assertEqual(payload["valid_ips"][0]["checker"], "https://check.example.com/check")
 
     def _patch_checker_apis(self) -> None:
-        saved = (build_dataset.CHECK_APIS, build_dataset.CHECK_API)
-        build_dataset.CHECK_APIS = ["https://check.example.com/check"]
-        build_dataset.CHECK_API = "https://check.example.com/check"
+        saved = {"CHECK_APIS": build_dataset.CHECK_APIS, "CHECK_API": build_dataset.CHECK_API}
+        for name, value in {"CHECK_APIS": ["https://check.example.com/check"],
+                            "CHECK_API": "https://check.example.com/check"}.items():
+            setattr(build_dataset, name, value)
 
         def restore() -> None:
-            build_dataset.CHECK_APIS, build_dataset.CHECK_API = saved
+            for name, value in saved.items():
+                setattr(build_dataset, name, value)
         self.addCleanup(restore)
 
     def test_redacts_checker_url_inside_strings(self) -> None:
@@ -651,11 +653,14 @@ class ScrubPublishedTest(unittest.TestCase):
         self._patch_checker_apis()
         with tempfile.TemporaryDirectory() as tmp:
             docs = Path(tmp) / "docs"
-            saved = (build_dataset.DOCS, build_dataset.IP_HISTORY_PATH)
-            build_dataset.DOCS = docs
-            build_dataset.IP_HISTORY_PATH = docs / "ip_history.json"
-            self.addCleanup(lambda: setattr(build_dataset, "DOCS", saved[0]))
-            self.addCleanup(lambda: setattr(build_dataset, "IP_HISTORY_PATH", saved[1]))
+            saved = {"DOCS": build_dataset.DOCS, "IP_HISTORY_PATH": build_dataset.IP_HISTORY_PATH}
+            for name, value in {"DOCS": docs, "IP_HISTORY_PATH": docs / "ip_history.json"}.items():
+                setattr(build_dataset, name, value)
+
+            def restore_docs() -> None:
+                for name, value in saved.items():
+                    setattr(build_dataset, name, value)
+            self.addCleanup(restore_docs)
             checker = "https://check.example.com/check"
             current = {"ip": "1.2.3.4", "checker": checker, "risk": {"asn": 1},
                        "portRemote": 443, "selection_reason": "test"}
