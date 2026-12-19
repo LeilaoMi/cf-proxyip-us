@@ -635,6 +635,12 @@ class ScrubPublishedTest(unittest.TestCase):
         # 输入不变
         self.assertIn("check.example.com", payload["error"])
 
+    def test_redacts_bare_checker_host_case_insensitively(self) -> None:
+        self._patch_checker_apis()
+        for text in ("check.example.com DNS fail", "HTTPS://CHECK.EXAMPLE.COM/other"):
+            scrubbed = build_dataset.scrub_published(text)
+            self.assertNotIn("example.com", scrubbed.lower())
+
     def test_log_checker_errors_does_not_print_checker_address(self) -> None:
         self._patch_checker_apis()
         results = [{

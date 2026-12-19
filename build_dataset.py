@@ -1482,9 +1482,16 @@ def scrub_published(obj):
         return tuple(scrub_published(v) for v in obj)
     if isinstance(obj, str):
         scrubbed = obj
-        for api in sorted({CHECK_API, *CHECK_APIS}, key=len, reverse=True):
-            if api:
-                scrubbed = scrubbed.replace(api, "<checker-api>")
+        needles = set()
+        for api in {CHECK_API, *CHECK_APIS}:
+            if not api:
+                continue
+            needles.add(api)
+            host = re.sub(r"^https?://", "", api, flags=re.IGNORECASE).split("/")[0].split(":")[0]
+            if host:
+                needles.add(host)
+        for needle in sorted(needles, key=len, reverse=True):
+            scrubbed = re.sub(re.escape(needle), "<checker-api>", scrubbed, flags=re.IGNORECASE)
         return scrubbed
     return obj
 
