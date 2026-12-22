@@ -16,7 +16,7 @@ DOCS_DNS = Path("docs/dns-records.json")
 def cf(method: str, path: str, payload: dict | None = None, params: dict | None = None) -> dict:
     token = os.environ.get("CLOUDFLARE_API_TOKEN")
     if not token:
-        raise SystemExit("Missing CLOUDFLARE_API_TOKEN")
+        raise RuntimeError("Missing CLOUDFLARE_API_TOKEN")
     url = API + path
     if params:
         url += "?" + urlencode(params)
@@ -27,7 +27,7 @@ def cf(method: str, path: str, payload: dict | None = None, params: dict | None 
     })
     with urlopen(req, timeout=45) as res:
         data = json.loads(res.read().decode("utf-8"))
-    if not data.get("success"):
+    if data.get("success") is not True:
         raise RuntimeError(f"Cloudflare API failed: {data}")
     return data
 
@@ -62,7 +62,11 @@ def same_record(record: dict, desired: dict) -> bool:
     )
 
 
+_write_attempted = False
+
+
 def main() -> None:
+    global _write_attempted
     zid = zone_id()
     desired = desired_records()
     current = cf("GET", f"/zones/{zid}/dns_records", params={"name": RECORD_NAME, "type": "A", "per_page": 100}).get("result") or []
@@ -74,8 +78,10 @@ def main() -> None:
     for ip, record in desired_by_ip.items():
         existing = current_by_ip.get(ip)
         if not existing:
+            _write_attempted = True
             cf("POST", f"/zones/{zid}/dns_records", record)
         elif not same_record(existing, record):
+            _write_attempted = True
             cf("PATCH", f"/zones/{zid}/dns_records/{existing['id']}", record)
 
     after_create = cf("GET", f"/zones/{zid}/dns_records", params={"name": RECORD_NAME, "type": "A", "per_page": 100}).get("result") or []
@@ -85,10 +91,19 @@ def main() -> None:
 
     for record in after_create:
         if record["content"] not in desired_by_ip:
+            _write_attempted = True
             cf("DELETE", f"/zones/{zid}/dns_records/{record['id']}")
 
     print(json.dumps({"changed": old_ips != new_ips, "old": old_ips, "new": new_ips}, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":
-    main()
+    # 退出码契约与 sync_kv 一致：0 成功；3 失败且确认没写过 DNS；
+    # 1 失败且已尝试写入（可能部分生效）。
+    try:
+        main()
+    except SystemExit:
+        raise
+    except Exception as exc:
+        print(f"DNS sync failed: {exc}", flush=True)
+        raise SystemExit(1 if _write_attempted else 3) from exc

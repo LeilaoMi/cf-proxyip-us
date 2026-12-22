@@ -82,7 +82,7 @@ GitHub Actions（cron 17 */3 * * * UTC，也可手动触发）
  ├─ validate_outputs.py + unittest
  └─ scripts/auto_update.py
      ├─ wrangler deploy   每次运行都会部署（不管 worker.js 有没有改动）；放在最前，失败时线上数据不动
-     ├─ sync_kv.py        Cloudflare REST API 写 13 个 KV key
+     ├─ sync_kv.py        Cloudflare REST API bulk 一次写 13 个 KV key，瞬时错误退避重试
      ├─ sync_dns.py       Cloudflare REST API 把 A 记录改成主 IP
      ├─ git commit/push docs/ 数据快照（线上一变就先提交，失败重试 3 次）
      └─ 线上验证 + audit.py
@@ -225,7 +225,7 @@ git add docs/probe_local.json && git commit -m "Refresh local probe" && git push
 - 合并到 `main` **不会**触发运行（没有 push 触发器），新代码在下一次运行时生效。
 - 每次运行顺序：语法检查 → `build_dataset.py` → 校验 + 单元测试 → `auto_update.py`（`wrangler deploy` → 同步 KV → 同步 DNS → 按白名单提交并推送 `docs/`（失败重试 3 次）→ 线上验证 → `audit.py`）。
 - 环境：Node 24、Python 3.12（workflow 里用 setup-node / setup-python 固定）；wrangler 按 `package-lock.json` 用 `npm ci` 安装，要求 Node ≥ 22.12（`package.json` 的 `engines`）。
-- `wrangler deploy` 在写 KV / DNS 之前，Node 或 wrangler 出问题时线上数据保持不变。但 KV / DNS 写入仍在审计和 git push **之前**：审计或推送失败时，线上已经更新，仓库里的 `state.json` 是旧的。
+- `wrangler deploy` 在写 KV / DNS 之前，Node 或 wrangler 出问题时线上数据保持不变。KV / DNS 同步各自记录失败、不互相连坐：任一同步失败，另一个照常执行，`docs/` 快照照常提交推送，最后以非零退出码报降级（跳过线上验证和审计，避免拿旧数据误导排障），下一轮全量重同步自愈。KV / DNS 双双失败且双双确认没写上线上（同步脚本退出码 3）时不提交快照，未确认的切换不推进 state；任一路可能已部分写入时照常提交，下一轮全量重同步对账。KV 同步走 bulk 接口一次写全部 13 个 key；502 等瞬时错误退避重试 3 次，响应报 `unsuccessful_keys` 时只重试失败的 key；429 且错误码 10048 是当日免费额度用满（00:00 UTC 重置），不重试。
 - **PR 检查**（`.github/workflows/ci.yml`，PR 和 main）：语法检查、单元测试、`npm ci`、`wrangler deploy --dry-run`，不需要 secret。Dependabot 升级 wrangler 或 Actions 的 PR 也会经过它；`security.yml` 另跑 gitleaks、semgrep、zizmor、dependency-review、ruff、basedpyright。
 - 一轮通常 3–5 分钟，测速约经第三方代理下载 300MB。
 
@@ -361,9 +361,14 @@ A request to the Cloudflare API (/accounts) failed. Invalid access token [code: 
 
 当前修复方式：
 
-- `scripts/sync_kv.py` 已改为 Cloudflare REST API。
+- `scripts/sync_kv.py` 已改为 Cloudflare REST API，bulk 接口一次写全部 13 个 key。
 - workflow 必须传入 `CLOUDFLARE_ACCOUNT_ID`。
 - 仓库必须配置 `CLOUDFLARE_API_TOKEN` Secret。
+
+另外两类真实报错（2026-12-22 实测）：
+
+- `HTTP 502 Bad Gateway`：Cloudflare API 网关瞬时抖动。脚本已退避重试 3 次（2s/5s/15s），重试耗尽才整轮降级；DNS 同步和 `docs/` 提交不受连坐，下一轮全量重同步。
+- `HTTP 429` 且错误码 `10048`（`your account has reached the free usage limit for this operation for today`）：同账号当日 KV 免费写额度（1,000 次/天，00:00 UTC 重置）用满。本仓每轮只写 13 个 key，额度被吃满先查同账号其他 Worker 的 KV 写入，不要靠重试硬闯。
 
 ### 2. Action 在 DNS 同步阶段失败
 

@@ -204,16 +204,6 @@
                 }
             }
         ],
-        "./scripts/sync_kv.py": [
-            {
-                "code": "reportAttributeAccessIssue",
-                "range": {
-                    "startColumn": 71,
-                    "endColumn": 76,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./scripts/validate_outputs.py": [
             {
                 "code": "reportArgumentType",

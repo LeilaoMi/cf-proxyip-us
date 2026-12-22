@@ -26,10 +26,10 @@ GitHub Actions workflow：
 7. 运行单元测试。
 8. 执行 `scripts/auto_update.py`（job env 带 `PROXYIP_SKIP_GENERATE=1`，跳过第 5 步已做过的生成）。
 9. 部署 Worker（放在写线上数据之前，失败时 KV / DNS 不动）。
-10. 同步 KV。
+10. 同步 KV（bulk 一次写全部 key，瞬时错误退避重试）。
 11. 同步 DNS-only A 记录。
-12. 线上验证。
-13. 如数据变化，按白名单提交 `docs/` 快照。
+12. 如数据变化，按白名单提交 `docs/` 快照。KV / DNS 任一同步失败不连坐另一步和这一步，汇总后以非零退出码报降级并跳过第 13 步，下一轮全量重同步。KV / DNS 双双失败且双双确认没写上线上（退出码 3）时不提交快照，未确认的切换不推进 state；任一路可能已部分写入时照常提交对账。
+13. 线上验证 + `audit.py`。
 
 job 超时 45 分钟。Node 版本必须满足 `package.json` 的 `engines`；`ci.yml` 用 `engines` 下限 Node 22.12.0 和生产用的 Node 24 各跑一遍 `wrangler deploy --dry-run`，Dependabot 升级 wrangler 后引擎要求提高会在 PR 上暴露（同时要改 `engines` 和矩阵）。
 
@@ -49,13 +49,15 @@ gh run watch <run-id> -R LeilaoMi/cf-proxyip-us --interval 15 --exit-status
 scripts/sync_kv.py
 ```
 
-同步方式：Cloudflare REST API。
+同步方式：Cloudflare REST API bulk 接口，一次请求写全部 13 个 key（值 base64 编码保字节原样）。
 
 接口格式：
 
 ```text
-PUT /client/v4/accounts/{account_id}/storage/kv/namespaces/{namespace_id}/values/{key}
+PUT /client/v4/accounts/{account_id}/storage/kv/namespaces/{namespace_id}/bulk
 ```
+
+重试分类：408 / 429（非额度）/ 全部 5xx（可重试状态带 `Retry-After` 时等满窗口、上限 60s）（含 Cloudflare 自家 520/522/524）/ 网络错误退避重试 3 次（2s/5s/15s），响应报 `unsuccessful_keys` 时只重试失败的 key，成功计数与失败名单对不上时整批重试不宣称成功；429 且错误码 10048 是当日免费额度用满（00:00 UTC 重置），不重试；其余 4xx 立即失败。bulk 不省额度，每个 key-value 对各算一次写；整批重试最坏单轮 4×13=52 次写尝试。`success` 不是布尔 true 或缺 result 证据的响应按畸形处理整批重试，不宣称成功。
 
 配置来源：
 
@@ -114,6 +116,12 @@ Cloudflare API Token 至少需要：
 ## 6. 常见失败处理
 
 ### KV 同步失败
+
+先看报错分类：
+
+- `HTTP 502` 等瞬时错误重试耗尽：Cloudflare 网关抖动，下一轮全量重同步自愈，DNS 和 `docs/` 提交不受影响。
+- `HTTP 429` 错误码 `10048`：同账号当日 KV 免费写额度用满，00:00 UTC 重置；本仓每轮只写 13 个 key，先查同账号其他 Worker 的 KV 写入。
+- `401/403`：按下面清单查配置和权限。
 
 检查：
 
