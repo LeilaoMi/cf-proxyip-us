@@ -1504,6 +1504,11 @@ def _checker_label(api) -> str:
         return "checker#?"
 
 
+def dns_record_name() -> str:
+    """Full ProxyIP record name for dns-records.json; forks may use any label."""
+    return os.environ.get("PROXYIP_RECORD_NAME", "proxyip.leilaomi.cc.cd").strip().lower().rstrip(".") or "proxyip.leilaomi.cc.cd"
+
+
 def write_outputs(out: dict, current: dict, state: dict, history: list[dict], throughput_by_ip: dict | None = None) -> None:
     DOCS.mkdir(exist_ok=True)
     valid = out["valid_ips"]
@@ -1534,7 +1539,7 @@ def write_outputs(out: dict, current: dict, state: dict, history: list[dict], th
     (DOCS / "full.json").write_text(json.dumps(scrub_published({**public_out, "current": current, "standby": standby, "state": state, "history": history}), ensure_ascii=False, indent=2), encoding="utf-8")
     (DOCS / "dns-records.json").write_text(json.dumps([{
         "type": "A",
-        "name": "proxyip",
+        "name": dns_record_name(),
         "content": current["ip"],
         "proxied": False,
         "ttl": 300,
