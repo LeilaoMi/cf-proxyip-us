@@ -4,6 +4,10 @@ compatibility_date = "2026-05-27"
 workers_dev = false
 preview_urls = false
 
+[vars]
+# Fork 时改成自己的 ProxyIP 记录名，Worker 首页据此显示要填的域名。
+PROXYIP_RECORD_NAME = "proxyip.leilaomi.cc.cd"
+
 [observability]
 enabled = true
 

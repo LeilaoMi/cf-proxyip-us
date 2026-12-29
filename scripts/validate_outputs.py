@@ -33,6 +33,15 @@ def require_ipv4(value: str, label: str) -> None:
     require(ip.version == 4, f"{label} is not IPv4: {value}")
 
 
+def record_name_aligned(record_name: object, configured: str) -> bool:
+    """dns-records name may be the full record name or its legacy first label."""
+    if not isinstance(record_name, str):
+        return False
+    name = record_name.strip().lower().rstrip(".")
+    full = configured.strip().lower().rstrip(".")
+    return bool(name) and name in {full, full.split(".")[0]}
+
+
 def main() -> None:
     current_lines = read_lines("current.txt")
     all_ips = read_lines("all.txt")
@@ -104,7 +113,7 @@ def main() -> None:
     require(record.get("content") == current, "dns-records.json content must match current.txt")
     require(record.get("proxied") is False, "dns-records.json record must be DNS-only/proxied=false")
     require(record.get("ttl") == 300, "dns-records.json ttl must be 300")
-    require(PROXYIP_RECORD_NAME.split(".")[0] in {record.get("name"), PROXYIP_RECORD_NAME}, "dns-records.json name does not align with PROXYIP_RECORD_NAME")
+    require(record_name_aligned(record.get("name"), PROXYIP_RECORD_NAME), "dns-records.json name does not align with PROXYIP_RECORD_NAME")
 
     print(json.dumps({"ok": True, "current": current, "valid_count": len(all_ips), "target_countries": sorted(TARGET_COUNTRIES)}, ensure_ascii=False))
 
