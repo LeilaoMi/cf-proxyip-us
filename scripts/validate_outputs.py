@@ -35,7 +35,9 @@ def require_ipv4(value: str, label: str) -> None:
 
 def record_name_aligned(record_name: object, configured: str) -> bool:
     """dns-records name may be the full record name or its legacy first label."""
-    name = str(record_name or "").strip().lower().rstrip(".")
+    if not isinstance(record_name, str):
+        return False
+    name = record_name.strip().lower().rstrip(".")
     full = configured.strip().lower().rstrip(".")
     return bool(name) and name in {full, full.split(".")[0]}
 
