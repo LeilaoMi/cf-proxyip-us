@@ -497,11 +497,14 @@ th{font-weight:600;background:#f9fafb}
   <li><a href="/us.txt">us.txt</a></li>
   <li><a href="/best.txt">best.txt</a></li>
   <li><a href="/base64.txt">base64.txt</a></li>
+  <li><a href="/v2ray.txt">v2ray.txt</a></li>
   <li><a href="/history.json">history.json</a></li>
   <li><a href="/full.json">full.json</a></li>
+  <li><a href="/state.json">state.json</a></li>
   <li><a href="/token">🔑 /token</a></li>
   <li><a href="/health">💚 /health</a></li>
   <li><a href="/health/strict">💚 /health/strict（不健康返回 503）</a></li>
+  <li><a href="/health/full">💚 /health/full（需认证）</a></li>
   <li><a href="/stats">📊 /stats（需 Cookie/Token）</a></li>
 </ul>
 
