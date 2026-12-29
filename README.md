@@ -254,7 +254,7 @@ git add docs/probe_local.json && git commit -m "Refresh local probe" && git push
 
 **可选：有默认值，先跑通再调**
 
-- 下一节「环境变量」表里的变量除上表必填项外都有默认值；必填项不改会同步到作者的域名，必须先改。记录名首标签可以任意取（如 `px.example.com`），生成与校验都按 `PROXYIP_RECORD_NAME` 对齐。
+- 下一节「环境变量」表里的变量除上表必填项外都有默认值；带作者默认值的域名类必填项不改会同步到作者的域名，必须先改；必填 Secret 缺失则部署直接失败。记录名首标签可以任意取（如 `px.example.com`），生成与校验都按 `PROXYIP_RECORD_NAME` 对齐。
 - GitHub Secret `CHECK_APIS` 可选：不设就用默认检测接口，设了就覆盖。
 - `allowlist.txt` / `denylist.txt` 可选：仓库里默认没有这两个文件，需要人工增删候选时再建。
 
