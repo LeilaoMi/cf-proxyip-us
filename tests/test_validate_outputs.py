@@ -56,6 +56,8 @@ class RecordNameAlignmentTest(unittest.TestCase):
         self.assertTrue(validate.record_name_aligned("proxyip", "proxyip.example.com"))
         self.assertFalse(validate.record_name_aligned("proxyip", "px.example.com"))
         self.assertFalse(validate.record_name_aligned("", "px.example.com"))
+        self.assertFalse(validate.record_name_aligned(123, "123.example.com"))
+        self.assertFalse(validate.record_name_aligned(None, "px.example.com"))
 
 
 if __name__ == "__main__":
