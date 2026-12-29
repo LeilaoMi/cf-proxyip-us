@@ -125,12 +125,12 @@ class WorkerHealthTest(unittest.TestCase):
                 "name": "home",
                 "path": "/",
                 "offset_hours": 1,
-                "record_name": "proxyip.example.com",
+                "record_name": "px.example.com",
                 "include_text": True,
             }
         ])
         body = rows["home"]["body_text"]
-        self.assertIn("proxyip.example.com", body)
+        self.assertIn("px.example.com", body)
         self.assertIn("https://list.example.test/current.txt", body)
         self.assertIn("/health/strict", body)
         self.assertNotIn("leilaomi.cc.cd", body)
