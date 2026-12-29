@@ -12,6 +12,7 @@ const ACCESS_COOKIE = "proxyip_access";
 const ACCESS_TTL = 60 * 60 * 8;
 const STALE_WARN_MS = 6 * 60 * 60 * 1000;
 const STALE_FAIL_MS = 12 * 60 * 60 * 1000;
+const FUTURE_SKEW_MS = 5 * 60 * 1000;
 const RATE_CLEANUP_EVERY = 100;
 const RATE_MAX_BUCKETS = 5000;
 const RESULT_CACHE_TTL_MS = 60_000;
@@ -86,7 +87,9 @@ export default {
     if (url.pathname === "/robots.txt") return reply(text("User-agent: *\nDisallow: /\n", false));
 
     // /health is a minimal public health check. Detailed health requires auth.
-    if (url.pathname === "/health") {
+    // /health/strict returns the same body, but 503 when ok=false so status-code-only probes can use it.
+    if (url.pathname === "/health" || url.pathname === "/health/strict") {
+      const strict = url.pathname === "/health/strict";
       const result = await loadResult(env);
       const valid = Array.isArray(result.valid_ips) ? result.valid_ips : [];
       const freshness = freshnessStatus(result.summary?.checked_at || null);
@@ -97,7 +100,11 @@ export default {
         count: valid.length,
         checked_at: result.summary?.checked_at || null,
         data_source: env.PROXYIP_KV ? "kv" : "empty_fallback",
-      }, true, true));
+      }, true, true, 0, strict && !freshness.ok ? 503 : 200));
+    }
+
+    if (url.pathname.startsWith("/health/") && url.pathname !== "/health/full" && url.pathname !== "/health/strict") {
+      return reply(json({ ok: false, error: "unknown_health_endpoint" }, true, true, 0, 404));
     }
 
     if (url.pathname === "/health/full") {
@@ -199,7 +206,7 @@ export default {
     if (url.pathname === "/history.json") return reply(withEtag(json(result.history || [], true), etag));
     if (url.pathname === "/full.json") return reply(withEtag(json(result, true), etag));
 
-    return reply(html(renderHome(result, url), await issueAccessCookie(env)));
+    return reply(html(renderHome(result, url, env), await issueAccessCookie(env)));
   }
 };
 
@@ -358,6 +365,7 @@ function freshnessStatus(checkedAt) {
   const ts = new Date(checkedAt).getTime();
   if (!Number.isFinite(ts)) return { ok: false, stale: true, ageMinutes: null };
   const ageMs = Date.now() - ts;
+  if (ageMs < -FUTURE_SKEW_MS) return { ok: false, stale: true, ageMinutes: null };
   return {
     ok: ageMs <= STALE_FAIL_MS,
     stale: ageMs > STALE_WARN_MS,
@@ -374,8 +382,8 @@ function deny(reason) {
 function text(body, privateCache, allowCors = false, maxAge = 300) {
   return withHeaders(new Response(body, { headers: { "content-type": "text/plain; charset=utf-8" } }), privateCache, allowCors, maxAge);
 }
-function json(data, privateCache, allowCors = false, maxAge = 300) {
-  return withHeaders(new Response(JSON.stringify(data, null, 2), { headers: { "content-type": "application/json; charset=utf-8" } }), privateCache, allowCors, maxAge);
+function json(data, privateCache, allowCors = false, maxAge = 300, status = 200) {
+  return withHeaders(new Response(JSON.stringify(data, null, 2), { status, headers: { "content-type": "application/json; charset=utf-8" } }), privateCache, allowCors, maxAge);
 }
 function noStoreJson(data) {
   const response = withHeaders(new Response(JSON.stringify(data, null, 2), { headers: { "content-type": "application/json; charset=utf-8" } }), true);
@@ -409,7 +417,8 @@ function escapeHtml(value) {
 
 // ── Homepage ──
 
-function renderHome(result, url) {
+function renderHome(result, url, env) {
+  const proxyDomain = env?.PROXYIP_RECORD_NAME || "proxyip.leilaomi.cc.cd";
   const s = result.summary || {};
   const valid = Array.isArray(result.valid_ips) ? result.valid_ips : [];
   const current = currentIp(result);
@@ -459,7 +468,7 @@ th{font-weight:600;background:#f9fafb}
 <body>
 <h1>ProxyIP US IPv4</h1>
 <p class="muted">从 zip.cm.edu.kg、CMLiussss 等多个第三方源收集候选，验证出口为美国 IPv4，再按 RTT、7 天稳定性和下载吞吐排序，选出 1 个稳定主 IP。</p>
-<p>客户端 ProxyIP 填写：<code>proxyip.leilaomi.cc.cd</code>（不要填本页域名）</p>
+<p>客户端 ProxyIP 填写：<code>${escapeHtml(proxyDomain)}</code>（不要填本页域名）</p>
 
 <div class="status-row">
   <span class="status-chip ok">✓ 通过验证: <b>${escapeHtml(s.cmliu_ipv4_valid ?? valid.length)}</b></span>
@@ -492,13 +501,14 @@ th{font-weight:600;background:#f9fafb}
   <li><a href="/full.json">full.json</a></li>
   <li><a href="/token">🔑 /token</a></li>
   <li><a href="/health">💚 /health</a></li>
+  <li><a href="/health/strict">💚 /health/strict（不健康返回 503）</a></li>
   <li><a href="/stats">📊 /stats（需 Cookie/Token）</a></li>
 </ul>
 
 <h2>API Token</h2>
 <button onclick="fetchToken()" style="background:#2563eb;color:#fff;border:none;border-radius:8px;padding:10px 20px;cursor:pointer;font-size:14px">生成今日 HMAC Token</button>
 <div id="token-box"><button class="copy-btn" onclick="copyToken()">复制</button><span id="token-value"></span></div>
-<p class="muted">程序化用法：<code>curl -A "Mozilla/5.0" -H "Authorization: Bearer TOKEN" "https://list.leilaomi.cc.cd/current.txt"</code></p>
+<p class="muted">程序化用法：<code>curl -A "Mozilla/5.0" -H "Authorization: Bearer TOKEN" "${escapeHtml(url.origin)}/current.txt"</code></p>
 
 <h2>IP 列表（前 30）</h2>
 <table>
