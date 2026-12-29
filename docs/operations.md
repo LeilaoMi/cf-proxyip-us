@@ -12,7 +12,7 @@ GitHub Actions workflow：
 
 触发方式：
 
-- 定时：`17 */3 * * *`，每 3 小时一次。
+- 定时：`17 */3 * * *` UTC，设计上每 3 小时一次；GitHub 定时任务经常延迟或跳过，实测平均约 6–7 小时一轮。
 - 手动：Actions 页面执行 `ProxyIP Auto Update`。
 
 主要步骤：
@@ -170,9 +170,33 @@ Cloudflare API Token 至少需要：
 - Worker 部署成功。
 - 线上 `current.txt` 与 `docs/` 一致。
 
-部署后也可直接看线上状态：
+部署后也可直接看线上状态（数据域名才有 HTTP 页面，ProxyIP 域名是 DNS-only 记录，没有页面）：
 
 ```text
-https://proxyip.leilaomi.cc.cd/status
-https://proxyip.leilaomi.cc.cd/current.txt
+https://list.leilaomi.cc.cd/health
+https://list.leilaomi.cc.cd/health/strict
 ```
+
+`/health/strict` 与 `/health` 响应体相同，但 `ok=false` 时返回 503，适合只看状态码的监控探针。
+
+## 8. Fork 部署清单
+
+只想直接用作者域名的人不需要部署。想用自己的域名和账号维护一份，按顺序做完下面每一项；漏任何一项，第一次运行都会卡在对应步骤。
+
+前置：一个托管在 Cloudflare 的域名、一个 GitHub 账号、Cloudflare Workers 和 KV 可用。先规划两个子域名：一个 DNS-only（灰云）给 ProxyIP 本体，一个绑 Worker 给数据分发，两个不能混。
+
+- [ ] Fork 本仓库，然后在 Fork 的 Actions 页启用 workflow。Fork 的定时任务默认不跑，不启用就永远不会自动更新；长期不活跃的公开仓库 schedule 也会被 GitHub 停掉，停了回 Actions 页重新启用。
+- [ ] 在自己的 Cloudflare 账号创建 KV 命名空间，记下 Namespace ID。
+- [ ] 改 `wrangler.toml`：`[[kv_namespaces]] id` 换成自己的 KV ID，`[vars] PROXYIP_RECORD_NAME` 换成自己的 ProxyIP 记录名。Worker 名 `name` 可以保留，也可以改成自己的。
+- [ ] 改 `.github/workflows/proxyip-auto-update.yml` 的 job env：`CLOUDFLARE_ACCOUNT_ID` 换成自己的账号 ID（workflow 里写的是作者的），并新增三行自己的域名：`PROXYIP_ZONE_NAME`（Zone 名）、`PROXYIP_RECORD_NAME`（ProxyIP 记录名）、`PROXYIP_LIST_DOMAIN`（数据域名，带 `https://`）。不加这三行，脚本会用代码里作者域名的默认值。
+- [ ] 生成一对 deploy key：公钥加到 Fork 的 Settings → Deploy keys 并勾选写权限，私钥存为 GitHub Secret `DEPLOY_KEY`。定时任务靠它把 `docs/` 数据快照直推 main，缺了它推送会失败、failover 计数不会被提交。
+- [ ] 在 Fork 的 Settings → Secrets and variables → Actions 配置 Secret：`CLOUDFLARE_API_TOKEN`（权限：Workers Scripts 编辑、Workers KV Storage 编辑、Zone DNS 编辑、Zone 读取）、`PROXYIP_HMAC_SECRET`（自己生成一串随机字符）。可选 Secret `CHECK_APIS` 不设就用默认检测接口。不需要 Zone ID Secret，脚本按 Zone 名查 ID。
+- [ ] 确认 ProxyIP 记录名下没有冲突的 CNAME 或 AAAA 记录。同步脚本只管理 A 记录，会自动创建/更新为单条灰云 A 记录（TTL 300），但不会删 CNAME/AAAA，留着会让解析结果不对。
+- [ ] 手动触发一次 `ProxyIP Auto Update`。这一轮会部署 Worker、同步 KV 和 DNS、提交数据快照。Worker 是这一步才创建的，所以自定义域名绑定和 Worker Secret 都要等它跑完才能设置；这一轮末尾的线上验证和审计可能因为数据域名还没绑 Worker 而失败，这是预期内的，看日志确认部署、KV、DNS 三步本身成功即可。
+- [ ] 在 Cloudflare 控制台把数据域名绑定为该 Worker 的自定义域名（不在 `wrangler.toml` 里，部署不会自动绑），并给 Worker 加 Secret `PROXYIP_SECRET`，值与 GitHub Secret `PROXYIP_HMAC_SECRET` 完全相同。两边名字不同是历史原因，值不同则 Cookie 和 Token 全部失效。
+- [ ] 再手动触发一次 `ProxyIP Auto Update`，这一轮应整轮 success，含线上验证和审计。
+- [ ] 打开 `https://你的数据域名/health`，确认 `ok=true`；监控探针用 `/health/strict`，不健康时返回 503。注意数据超过 6 小时 `stale=true` 是常态（实际约 6–7 小时一轮），超过 12 小时才 `ok=false`。
+- [ ] 查 ProxyIP 域名的 DNS，确认只有 1 条灰云 A 记录、TTL 300。想和 `/current.txt` 对照的话，这个接口要认证，先访问数据域名首页拿 Cookie，或带 HMAC Token 请求，不要裸打开。
+- [ ] 在 edgetunnel / VLESS Worker 的 ProxyIP 字段填你的 ProxyIP 域名（不是数据域名），实测访问一个托管在 Cloudflare 的站点。非 CF 站点本来就不走 ProxyIP，测不出效果不代表部署失败。
+
+维护：定期看 `/health` 的 `checked_at`，别等用户反馈才发现停更。Token 和 HMAC 密钥怀疑泄露立刻轮换，轮换后手动触发一轮确认还能跑；`PROXYIP_SECRET` 与 `PROXYIP_HMAC_SECRET` 要一起换、保持同值。
