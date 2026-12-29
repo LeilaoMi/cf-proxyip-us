@@ -4,9 +4,19 @@
 
 自动维护一个**美国出口**的 Cloudflare ProxyIP：GitHub Actions 定时收集第三方 ProxyIP 候选、验证、测速排序，选出 **1 个稳定主 IP** 写进 DNS-only 域名 `proxyip.leilaomi.cc.cd`，同时用 Worker + KV 在 `list.leilaomi.cc.cd` 分发备用池和完整报告。
 
+> [!IMPORTANT]
+> **两个域名别填反**
+>
+> | 域名 | 用途 | 能填进 ProxyIP 字段吗 |
+> |---|---|---|
+> | `proxyip.leilaomi.cc.cd` | 实际使用的 ProxyIP，DNS-only（灰云）单 A 记录，TTL 300 | ✅ 就填这个 |
+> | `list.leilaomi.cc.cd` | Worker 数据分发：状态页、备用池、报告、Token | ❌ 不要填 |
+>
+> ProxyIP 只在目标网站托管在 Cloudflare 上时才会被用到；访问非 CF 站点时流量直接从你的 Worker 出口发出，与本项目无关。
+
 > 本文只写机制和默认值，不写死当前 IP、候选数量或延迟。实时数据看 `/health`、`docs/` 或 Actions 日志。
 
-**目录**：[快速使用](#快速使用) · [接口](#接口) · [认证](#认证) · [工作原理](#工作原理) · [候选来源](#候选来源) · [候选预算](#候选预算) · [验证](#验证) · [排序](#排序与测速四个阶段) · [主-ip-与-failover](#主-ip-与-failover) · [自动化与部署](#自动化与部署) · [配置](#配置) · [本地运行](#本地运行) · [已知限制](#已知限制) · [排障](#排障指南) · [仓库结构](#仓库结构)
+**目录**：[快速使用](#快速使用) · [接口](#接口) · [认证](#认证) · [工作原理](#工作原理) · [候选来源](#候选来源) · [候选预算](#候选预算) · [验证](#验证) · [排序](#排序与测速四个阶段) · [主-ip-与-failover](#主-ip-与-failover) · [自动化与部署](#自动化与部署) · [自己部署（Fork）](#自己部署fork) · [配置](#配置) · [本地运行](#本地运行) · [已知限制](#已知限制) · [排障](#排障指南) · [仓库结构](#仓库结构)
 
 ## 快速使用
 
@@ -16,21 +26,17 @@
 proxyip.leilaomi.cc.cd
 ```
 
-| 域名 | 作用 |
-|---|---|
-| `proxyip.leilaomi.cc.cd` | **实际使用的 ProxyIP**。DNS-only（灰云）单 A 记录，永远只指向 1 个主 IP，TTL 300 |
-| `list.leilaomi.cc.cd` | Worker 数据分发：首页、备用池、报告、Token。**不要**填进 ProxyIP 字段 |
-
-注意：ProxyIP 只在目标网站托管在 Cloudflare 上时才会被用到；访问非 CF 站点时流量直接从你的 Worker 出口发出，与本项目无关。
+两个域名的分工见本文顶部警告框。只想直接使用的话，到这里就够了，不需要部署任何东西。
 
 ## 接口
 
-`/`、`/health`、`/robots.txt` 公开；下表其余接口需要[认证](#认证)；未列出的路径直接返回首页。
+`/`、`/health`、`/health/strict`、`/robots.txt` 公开；下表其余接口需要[认证](#认证)；未列出的路径直接返回首页。
 
 | 路径 | 内容 |
 |---|---|
 | `/` | 状态页，同时签发访问 Cookie |
-| `/health` | 公开的最小健康信息：`ok`、`stale`、`age_minutes`、`count`、`checked_at` |
+| `/health` | 公开的最小健康信息：`ok`、`stale`、`age_minutes`、`count`、`checked_at`、`data_source` |
+| `/health/strict` | 与 `/health` 相同的响应体，但 `ok=false` 时 HTTP 状态码为 503，给只看状态码的监控探针用 |
 | `/health/full` | 详细健康信息 |
 | `/current.txt` | 当前主 IP（与 DNS 一致） |
 | `/current.json` | 主 IP 详情 + failover 状态 |
@@ -44,7 +50,7 @@ proxyip.leilaomi.cc.cd
 | `/stats` | ASN / colo / 延迟分布 |
 | `/token` | 当天的 HMAC Token（需签名 Cookie 或有效 HMAC Token） |
 
-数据新鲜度：`/health` 在数据超过 6 小时时 `stale=true`，超过 12 小时 `ok=false`（HTTP 状态码仍是 200）。
+数据新鲜度：数据超过 6 小时时 `stale=true`，超过 12 小时、时间戳缺失/无效、或时间戳超前当前时间 5 分钟以上时 `ok=false`。`/health` 此时 HTTP 状态码仍是 200，判断健康要看响应体；只看状态码的探针请用 `/health/strict`，它在 `ok=false` 时返回 503（`stale=true` 但未超过 12 小时仍返回 200）。未知的 `/health/*` 路径返回 404，不会落到首页冒充健康。
 
 ## 认证
 
@@ -229,7 +235,32 @@ git add docs/probe_local.json && git commit -m "Refresh local probe" && git push
 - **PR 检查**（`.github/workflows/ci.yml`，PR 和 main）：语法检查、单元测试、`npm ci`、`wrangler deploy --dry-run`，不需要 secret。Dependabot 升级 wrangler 或 Actions 的 PR 也会经过它；`security.yml` 另跑 gitleaks、semgrep、zizmor、dependency-review、ruff、basedpyright。
 - 一轮通常 3–5 分钟，测速约经第三方代理下载 300MB。
 
+## 自己部署（Fork）
+
+只想直接用作者域名的人不需要部署。想用自己的域名和账号维护一份，按 [docs/operations.md 的 Fork 部署清单](docs/operations.md#8-fork-部署清单) 逐步做；下面先分清哪些必须改、哪些有默认值。
+
+**必填：Fork 后必须改成自己的**
+
+| 项 | 改哪里 | 说明 |
+|---|---|---|
+| Cloudflare Account ID | `.github/workflows/proxyip-auto-update.yml` 的 job env `CLOUDFLARE_ACCOUNT_ID` | workflow 里写的是作者的账号 ID，不是密钥，但必须换成你的 |
+| KV Namespace ID / 首页显示的 ProxyIP 域名 | `wrangler.toml` 的 `[[kv_namespaces]] id` 和 `[vars] PROXYIP_RECORD_NAME` | 先在自己的 Cloudflare 账号建 KV 命名空间，再填它的 ID，不要用作者的；`PROXYIP_RECORD_NAME` 改成自己的记录名 |
+| Zone 名 / ProxyIP 记录名 / 数据域名 | workflow job env 里加 `PROXYIP_ZONE_NAME`、`PROXYIP_RECORD_NAME`、`PROXYIP_LIST_DOMAIN` | 不加就用代码里作者域名的默认值；`PROXYIP_LIST_DOMAIN` 写完整 `https://` 地址 |
+| Worker 自定义域名 | Cloudflare 控制台把数据域名绑定到 Worker | 不在 `wrangler.toml` 里，代码部署不会自动绑 |
+| GitHub Secrets | 仓库 Settings → Secrets and variables → Actions | `CLOUDFLARE_API_TOKEN`、`PROXYIP_HMAC_SECRET`、`DEPLOY_KEY` 三个都必填，见下 |
+| Worker Secret | Cloudflare 控制台给 Worker 加 `PROXYIP_SECRET` | 值必须与 GitHub Secret `PROXYIP_HMAC_SECRET` 相同 |
+
+不需要 Zone ID Secret：`scripts/sync_dns.py` 按 `PROXYIP_ZONE_NAME` 查 Zone ID。
+
+**可选：有默认值，先跑通再调**
+
+- 下一节「环境变量」表里的全部变量都有默认值，Fork 后可以一个不改先跑通。
+- GitHub Secret `CHECK_APIS` 可选：不设就用默认检测接口，设了就覆盖。
+- `allowlist.txt` / `denylist.txt` 可选：仓库里默认没有这两个文件，需要人工增删候选时再建。
+
 ## 配置
+
+下表是当前线上部署的实际值，Fork 时按上一节改成自己的。
 
 | 项 | 值 / 位置 |
 |---|---|
@@ -242,8 +273,10 @@ git add docs/probe_local.json && git commit -m "Refresh local probe" && git push
 
 | Secret | 用途 |
 |---|---|
-| `CLOUDFLARE_API_TOKEN` | KV / DNS REST API + `wrangler deploy`。需要的权限：Workers Scripts 编辑、Workers KV 编辑、Zone DNS 编辑 |
+| `CLOUDFLARE_API_TOKEN` | KV / DNS REST API + `wrangler deploy`。需要的权限：Workers Scripts 编辑、Workers KV Storage 编辑、Zone DNS 编辑、Zone 读取 |
 | `PROXYIP_HMAC_SECRET` | CI 生成 Token 做线上验证 |
+| `DEPLOY_KEY` | 写权限 deploy key 的私钥：定时任务用它把 `docs/` 数据快照直推 main。公钥加到仓库 Settings → Deploy keys 并勾选写权限 |
+| `CHECK_APIS` | 可选。覆盖默认检测接口列表，不设就用 workflow 里的默认值 |
 
 **Worker Secret**
 
@@ -257,7 +290,7 @@ git add docs/probe_local.json && git commit -m "Refresh local probe" && git push
 
 ## 环境变量
 
-门槛、排序权重、failover、同步与本机探测都可以通过环境变量覆盖。GitHub Actions 里设置的值见 `scripts/auto_update.py` 和 `.github/workflows/proxyip-auto-update.yml`；未设置时用下表默认值。
+以下全部可选，都有默认值。门槛、排序权重、failover、同步与本机探测都可以通过环境变量覆盖。GitHub Actions 里设置的值见 `scripts/auto_update.py` 和 `.github/workflows/proxyip-auto-update.yml`；未设置时用下表默认值。
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
@@ -424,7 +457,7 @@ A request to the Cloudflare API (/accounts) failed. Invalid access token [code: 
 | `allowlist.txt` / `denylist.txt` | 手动候选（可选） |
 | `docs/` | 每轮的数据快照，由脚本生成，**不要手改** |
 | `docs/probe_local.json` | 本机探测结果，只由本地提交，CI 不覆盖 |
-| `docs/operations.md` | 运维说明 |
+| `docs/operations.md` | 运维说明与 Fork 部署清单 |
 | `docs/archive/` | 2026-06 审计与计划，只作历史参考 |
 | `AGENTS.md` | 维护约定和线上操作禁令 |
 
