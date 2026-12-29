@@ -195,7 +195,7 @@ https://list.leilaomi.cc.cd/health/strict
 - [ ] 手动触发一次 `ProxyIP Auto Update`。这一轮会部署 Worker、同步 KV 和 DNS、提交数据快照。Worker 是这一步才创建的，所以自定义域名绑定和 Worker Secret 都要等它跑完才能设置；这一轮末尾的线上验证和审计可能因为数据域名还没绑 Worker 而失败，这是预期内的，看日志确认部署、KV、DNS 三步本身成功即可。
 - [ ] 在 Cloudflare 控制台把数据域名绑定为该 Worker 的自定义域名（不在 `wrangler.toml` 里，部署不会自动绑），并给 Worker 加 Secret `PROXYIP_SECRET`，值与 GitHub Secret `PROXYIP_HMAC_SECRET` 完全相同。两边名字不同是历史原因，值不同则 Cookie 和 Token 全部失效。
 - [ ] 再手动触发一次 `ProxyIP Auto Update`，这一轮应整轮 success，含线上验证和审计。
-- [ ] 打开 `https://你的数据域名/health`，确认 `ok=true`；监控探针用 `/health/strict`，不健康时返回 503。注意数据超过 6 小时 `stale=true` 是常态（实际约 6–7 小时一轮），超过 12 小时才 `ok=false`。
+- [ ] 打开 `https://你的数据域名/health`，确认 `ok=true`；监控探针用 `/health/strict`，不健康时返回 503。注意数据超过 6 小时 `stale=true` 是常态（实际约 6–7 小时一轮）；`ok=false` 出现在数据超过 12 小时，或 `checked_at` 缺失、无效、超前当前时间 5 分钟以上时。
 - [ ] 查 ProxyIP 域名的 DNS，确认只有 1 条灰云 A 记录、TTL 300。想和 `/current.txt` 对照的话，这个接口要认证，先访问数据域名首页拿 Cookie，或带 HMAC Token 请求，不要裸打开。
 - [ ] 在 edgetunnel / VLESS Worker 的 ProxyIP 字段填你的 ProxyIP 域名（不是数据域名），实测访问一个托管在 Cloudflare 的站点。非 CF 站点本来就不走 ProxyIP，测不出效果不代表部署失败。
 
