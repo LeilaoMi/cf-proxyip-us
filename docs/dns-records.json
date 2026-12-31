@@ -9,7 +9,7 @@
       "cf_bot_score": 99,
       "corporate_proxy": false,
       "verified_bot": false,
-      "penalty": 932.3633573141487,
+      "penalty": 609.6087678616194,
       "grade": "low",
       "verification_method": "cmliu",
       "asn": 16276,
@@ -17,11 +17,11 @@
       "exit_ip": "51.81.209.10",
       "country": "US",
       "city": "Hillsboro",
-      "candidate_colo": "IAD",
+      "candidate_colo": "SEA",
       "exit_colo": "SEA",
       "colo": "SEA"
     },
-    "latency_ms": 158,
+    "latency_ms": 40,
     "port": 443,
     "selection_reason": "kept_current_ip_still_healthy"
   }
